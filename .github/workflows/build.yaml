@@ -10,15 +10,16 @@ on:
           - patch
         default: patch
       lignes:
-        description: "Nombre de lignes en plus a creer (0 a 4 : 1 = page Gameplay, 2 = + Extras, 3 = + Graphics, 4 = + Maps). Si le jeu plante a l'ouverture des Settings, essaie 3, 2, 1 puis 0."
+        description: "Nombre de lignes en plus a creer (0 a 5 : 1 = page Gameplay, 2 = + Extras, 3 = + Graphics, 4 = + Maps, 5 = + la roue de Training Mode). Si pas assez de place, le workflow descend tout seul d'un niveau (regarde le log 'zone choisie'). Si le jeu plante a l'ouverture des Settings, essaie un niveau plus bas."
         type: choice
         options:
+          - "5"
           - "4"
           - "3"
           - "2"
           - "1"
           - "0"
-        default: "4"
+        default: "5"
       ipa_url:
         description: "Lien direct de l'IPA (laisser vide si tu utilises release_tag)"
         required: false
@@ -482,10 +483,10 @@ jobs:
                       min_off = fo_
               sizeofcmds = struct.unpack('<I', data[off0 + 20:off0 + 24])[0]
               try:
-                  REQ = int(os.environ.get('LIGNES', '4'))
+                  REQ = int(os.environ.get('LIGNES', '5'))
               except Exception:
-                  REQ = 4
-              REQ = max(0, min(4, REQ))
+                  REQ = 5
+              REQ = max(0, min(5, REQ))
               def A_ldr(rt, rn, imm):
                   return 0xF9400000 | ((imm // 8) << 10) | (rn << 5) | rt
               def A_str(rt, rn, imm):
@@ -604,13 +605,14 @@ jobs:
               CHILDCOUNT, GETCHILD, ACTIVESELF, ALIGN, GETGO, GETTRF, SETACTIVE = 0xB1D8F4, 0xB1DF08, 0xAFCAA8, 0x388180, 0xAF5168, 0xAF50FC, 0xAFCA2C
               SETFIRST = 0xB1D9CC                           # Transform.SetAsFirstSibling
               def used_rows(n):                               # n = nombre de pages (0 a 4) : 1 Gameplay, 2 Extras, 3 Graphics, 4 Maps
-                  A = ENTRIES[:n] + (PAGE_ROWS[1] if n >= 1 else [])
+                  P1 = [r if (r[1] != 'twheel' or n >= 5) else (r[0], 'train', r[2], r[3], r[4], r[5], 0) for r in PAGE_ROWS[1]]
+                  A = ENTRIES[:n] + (P1 if n >= 1 else [])
                   W = [('WordHunt', 'multi', WORD_TXT, None, None, 2 if n >= 2 else 0, 0)] if n > 0 else []
                   B = []
                   for k in (2, 3, 4):
                       if n >= k:
                           B += [r for r in PAGE_ROWS[k] if not (k == 2 and False)]
-                  if n >= 1:
+                  if n >= 5:
                       B += WHEEL_ROWS
                   return A, W, B
               def tstride(txts):
@@ -1063,6 +1065,26 @@ jobs:
                       a.w[c_z] = 0x34000000 | ((nxt - c_z) << 5) | 0
                       a.w[c_g] = 0x54000000 | ((nxt - c_g) << 5) | 10
                       P['ENTERP%d' % pk] = a.w
+                  if 5 in pages_present:
+                      a = Asm(addr['PICKCOM'])                          # w17 = numero du mode : choisit, met a jour le texte de la ligne Training, revient a Gameplay
+                      a.e(A_stp_pre(29, 30, -0x20))
+                      a.e(A_add(29, 31, 0))
+                      a.e(A_str(19, 31, 0x10))
+                      getb(a, 19)
+                      a.e(A_strb(17, 19, train_rec))
+                      a.e(A_ldr(0, 19, train_rec + 8))
+                      ci = len(a.w)
+                      a.e(0)                                            # cbz x0 -> suite
+                      a.e(A_add(2, 19, train_rec))
+                      a.e(A_add(3, 19, train_boff))
+                      a.e(A_movz(4, train_stride))
+                      a.addr_of(1, addr['TAB%d' % train_i])
+                      a.bl(addr['SHOWG'])
+                      a.w[ci] = 0xB4000000 | ((len(a.w) - ci) << 5)
+                      a.e(A_ldr(19, 31, 0x10))
+                      a.e(A_ldp_post(29, 30, 0x20))
+                      a.b(addr['SWP1'])
+                      P['PICKCOM'] = a.w
                   def retour_first(a, pk):
                       for d_ in info:
                           if d_['r'][1] in ('back', 'back1') and d_['r'][5] == pk:
@@ -1078,8 +1100,7 @@ jobs:
                           a.e(A_add(29, 31, 0))
                           a.e(A_str(19, 31, 0x10))
                           getb(a, 19)
-                          for pq in pages_present:
-                              show_slots(a, page_slots(pq), False)
+                          show_slots(a, page_slots(6 - pk), False)       # 1 <-> 5 : on ne masque que l'autre page
                           show_slots(a, page_slots(pk), True)
                           retour_first(a, pk)
                           a.e(A_ldr(0, 19, G_LAY))
@@ -1151,24 +1172,8 @@ jobs:
                       elif kind in ('enter', 'back', 'back1', 'pick'):
                           a = Asm(addr['C%d' % i])
                           if kind == 'pick':                            # roue : choisit le mode, met a jour le texte de la ligne Training, revient a Gameplay
-                              a.e(A_stp_pre(29, 30, -0x20))
-                              a.e(A_add(29, 31, 0))
-                              a.e(A_str(19, 31, 0x10))
-                              getb(a, 19)
                               a.e(A_movzw(17, d['r'][6]))
-                              a.e(A_strb(17, 19, train_rec))
-                              a.e(A_ldr(0, 19, train_rec + 8))
-                              ci = len(a.w)
-                              a.e(0)                                    # cbz x0 -> suite
-                              a.e(A_add(2, 19, train_rec))
-                              a.e(A_add(3, 19, train_boff))
-                              a.e(A_movz(4, train_stride))
-                              a.addr_of(1, addr['TAB%d' % train_i])
-                              a.bl(addr['SHOWG'])
-                              a.w[ci] = 0xB4000000 | ((len(a.w) - ci) << 5)
-                              a.e(A_ldr(19, 31, 0x10))
-                              a.e(A_ldp_post(29, 30, 0x20))
-                              a.b(addr['SWP1'])
+                              a.b(addr['PICKCOM'])
                           elif kind == 'back1':
                               a.b(addr['SWP1'])
                           else:
@@ -1385,7 +1390,7 @@ jobs:
                       if any(d['r'][5] > 0 for d in plan(n)[0]):
                           nm += ['LEAVEP', 'SETV']
                       if 5 in set(d['r'][5] for d in plan(n)[0]):
-                          nm += ['SWP1', 'SWP5']
+                          nm += ['SWP1', 'SWP5', 'PICKCOM']
                       for i, d in enumerate(plan(n)[0]):
                           nm += ['C%d' % i, 'S%d' % i, 'T%d' % i, 'O%d' % i]
                           if d['r'][2]:

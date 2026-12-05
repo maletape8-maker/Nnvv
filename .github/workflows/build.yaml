@@ -560,7 +560,8 @@ jobs:
               ICON_SLOT = 0x2E3C350                         # 'settings_facebook_icon' (remplace par ton icone)
               TRAIN_TXT = ['Off', 'On', 'Row with Obstacle', 'Full Route', 'Racha Cuca', 'Train en mouvement', '3 Rows',
                            'Tunnel', 'Train Serr\u00e9', 'Only Impossible Closed', 'Only Impossible Open', 'Only Impossible 3 Barri\u00e8res',
-                           'Pogostick', 'LIBRE MODE', 'Row obstacle +3rows']
+                           'Only Impossible Alternate', '1 Barri\u00e8re', 'LightSignal', '1 Coin Line Infinite',
+                           'Pogostick', 'Row obstacle +3rows']
               IMP_TXT = ['Closed', 'Open', '3 Barri\u00e8res']
               THEME_TXT = ['On', 'Miami (Restart required)', 'San Francisco (Restart required)', 'Barcelona (Restart required)',
                            'Paris (Restart required)', 'Off']
@@ -578,8 +579,10 @@ jobs:
               TOUCH_TXT = ['Off', 'On', 'Style 1', 'Style 2', 'Style 3']
               # (titre, type, textes d'etat, icone, numero d'etat ou la barre "Off" est visible, page, page ouverte par une ligne 'enter')
               # page 0 = liste principale ; 1 = Gameplay ; 2 = Extras ; 3 = Graphics ; 4 = Maps. Les lignes des pages sont cachees tant que la page n'est pas ouverte.
-              ENTRIES = [('Gameplay', 'enter', None, ICON_FB, None, 0, 1), ('Extras', 'enter', None, ICON_FB, None, 0, 2),
-                         ('Graphics', 'enter', None, ICON_FB, None, 0, 3), ('Maps', 'enter', None, ICON_FB, None, 0, 4)]
+              ENTRIES = [('GAME Mode', 'enter', ['Speed, Training and Invincibility'], ICON_FB, None, 0, 1),
+                         ('Game Option', 'enter', ['Map, Tactile, No coin see'], ICON_FB, None, 0, 2),
+                         ('Graphics', 'enter', ['Quality, R\u00e9solution, Widget'], ICON_FB, None, 0, 3),
+                         ('Maps', 'enter', None, ICON_FB, None, 0, 4)]
               PAGE_ROWS = {1: [('Training Mode', 'twheel', TRAIN_TXT, ICON_FB, 0, 1, 5),
                                ('Invincibilit\u00e9', 'sw', None, ICON_TOPRUN, 0, 1, 0),
                                ('Retour', 'back', None, ICON_FB, None, 1, 0)],
@@ -601,6 +604,7 @@ jobs:
               # page 5 = la roue de Training Mode : Retour (en haut) puis un mode par ligne ; (titre, 'pick', ..., page 5, numero du mode)
               WHEEL_ROWS = [('Retour', 'back1', None, ICON_FB, None, 5, 0)] + [(t_, 'pick', None, ICON_FB, None, 5, i_) for i_, t_ in enumerate(TRAIN_TXT)]
               ONLY_IMP = 9
+              G_PAGE = 0x248                                # page ouverte (0 = liste principale), gardee quand on referme/rouvre les Settings
               G_TRF, G_LAY, G_CNT, G_HID, G_BLITZ, G_WORD = 0x20, 0x28, 0x30, 0x38, 0x238, 0x240    # bloc : transform et layout de la liste, nombre et liste des lignes cachees (64 max), lignes Blitz et WordHunt
               CHILDCOUNT, GETCHILD, ACTIVESELF, ALIGN, GETGO, GETTRF, SETACTIVE = 0xB1D8F4, 0xB1DF08, 0xAFCAA8, 0x388180, 0xAF5168, 0xAF50FC, 0xAFCA2C
               SETFIRST = 0xB1D9CC                           # Transform.SetAsFirstSibling
@@ -620,7 +624,7 @@ jobs:
               def plan(n):
                   A, W, B = used_rows(n)
                   info = [{'r': r} for r in A + W + B]
-                  off = 0x248
+                  off = 0x250
                   for d in info:
                       if d['r'][1] != 'pick':
                           d['rec'] = off
@@ -639,7 +643,7 @@ jobs:
                       if key in CUSTOM and key not in [k_ for k_, _ in ico]:
                           ico.append((key, off))
                           off += (0x14 + 2 * len('bysi_' + key) + 7) & ~7
-                  if off > 4000:
+                  if off > 4090:
                       sys.exit('ERREUR interne : bloc memoire trop grand (%d)' % off)
                   for d in info:                                # lignes de la roue : au-dela de 4095 (A_addbig)
                       if d['r'][1] == 'pick':
@@ -655,7 +659,7 @@ jobs:
                       'WordHunt': 'wordhunt', 'Graphics Quality': 'graphics', 'FPS': 'fps', 'New Touch Mod': 'touch', 'Anti-Aliasing': 'aa',
                       'Screen Stretch': 'stretch', 'No Coin See': 'nocoin', 'Theme Map': 'theme', 'Lite Mode': 'lite', 'Timer': 'timer',
                       'FPS Counter': 'fpscounter', 'Suivi Des Doigts': 'fingers', 'Maps': 'maps', 'Retour': 'back', 'Map Changer': 'mapchanger',
-                      'Gameplay': 'gameplay', 'Extras': 'extras', 'Graphics': 'graphpage'}
+                      'GAME Mode': 'gameplay', 'Game Option': 'extras', 'Graphics': 'graphpage'}
               assert all(len('bysi_' + k) < ISTR for k in KEYS.values()), 'nom de sprite trop long pour ISTR'
               try:
                   CUSTOM = set(open('icons/keys.txt').read().split())      # icones telechargees par l'etape precedente
@@ -1050,6 +1054,8 @@ jobs:
                               a.bl(GETTRF)
                               a.e(A_movz(1, 0))
                               a.bl(SETFIRST)
+                      a.e(A_movzw(8, pk))
+                      a.e(A_strw(8, 19, G_PAGE))                        # page ouverte memorisee
                       a.e(A_ldr(0, 19, G_LAY))
                       a.e(A_movz(1, 0))
                       a.e(A_movz(2, 0))
@@ -1103,6 +1109,8 @@ jobs:
                           show_slots(a, page_slots(6 - pk), False)       # 1 <-> 5 : on ne masque que l'autre page
                           show_slots(a, page_slots(pk), True)
                           retour_first(a, pk)
+                          a.e(A_movzw(8, pk))
+                          a.e(A_strw(8, 19, G_PAGE))
                           a.e(A_ldr(0, 19, G_LAY))
                           a.e(A_movz(1, 0))
                           a.e(A_movz(2, 0))
@@ -1111,6 +1119,32 @@ jobs:
                           a.e(A_ldp_post(29, 30, 0x20))
                           a.e(RET)
                           P['SWP%d' % pk] = a.w
+                  if pages_present:
+                      a = Asm(addr['ENDHK'])                            # fin de LoadAllButtons : si une page etait ouverte, on la rouvre (cache les lignes d'origine)
+                      a.e(A_stp_pre(29, 30, -0x20))
+                      a.e(A_add(29, 31, 0))
+                      a.e(A_str(19, 31, 0x10))
+                      getb(a, 19)
+                      c0 = len(a.w)
+                      a.e(0)                                            # cbz x19 -> fin
+                      a.e(0xB9400000 | ((G_PAGE // 4) << 10) | (19 << 5) | 8)   # ldr w8,[x19,#G_PAGE]
+                      jumps = []
+                      for pk in pages_present:
+                          a.e(0x7100001F | (pk << 10) | (8 << 5))       # cmp w8,#pk
+                          bi = len(a.w)
+                          a.e(0)                                        # b.ne suivant
+                          a.bl(addr['ENTERP%d' % pk])
+                          jumps.append(len(a.w))
+                          a.e(0)                                        # b fin
+                          a.w[bi] = 0x54000001 | ((len(a.w) - bi) << 5)
+                      fin = len(a.w)
+                      for jx in jumps:
+                          a.w[jx] = 0x14000000 | ((fin - jx) & 0x3FFFFFF)
+                      a.w[c0] = 0xB4000000 | ((fin - c0) << 5) | 19
+                      a.e(A_ldr(19, 31, 0x10))
+                      a.e(A_ldp_post(29, 30, 0x20))
+                      a.e(RET)
+                      P['ENDHK'] = a.w
                   if pages_present:
                       a = Asm(addr['LEAVEP'])                           # ferme la page : cache toutes les lignes des pages, remontre les lignes cachees
                       a.e(A_stp_pre(29, 30, -0x40))
@@ -1135,6 +1169,7 @@ jobs:
                       a.b(a.pc() - (len(a.w) - top) * 4)
                       fini = len(a.w)
                       a.e(A_str(31, 19, G_CNT))
+                      a.e(A_strw(31, 19, G_PAGE))                       # retour a la liste principale
                       a.e(A_ldr(0, 19, G_LAY))
                       a.e(A_movz(1, 0))
                       a.e(A_movz(2, 0))
@@ -1179,11 +1214,22 @@ jobs:
                           else:
                               a.b(addr['ENTERP%d' % d['r'][6]] if kind == 'enter' else addr['LEAVEP'])
                           P['C%d' % i] = a.w
-                          a = Asm(addr['S%d' % i])                      # pas de texte d'etat
-                          a.e(A_mov(0, 1))
-                          a.e(A_movz(1, 0))
-                          a.e(A_movz(2, 0))
-                          a.b(0x4F34DC)
+                          if txt:                                       # description fixe sous le bouton (une seule ligne de texte)
+                              a = Asm(addr['S%d' % i])
+                              getb(a, 8)
+                              a.e(A_str(1, 8, rec + 8))
+                              a.e(A_mov(0, 1))
+                              a.e(A_add(2, 8, rec))
+                              a.e(A_add(3, 8, d['boff']))
+                              a.e(A_movz(4, tstride(txt)))
+                              a.addr_of(1, addr['TAB%d' % i])
+                              a.b(addr['SHOWG'])
+                          else:
+                              a = Asm(addr['S%d' % i])                  # pas de texte d'etat
+                              a.e(A_mov(0, 1))
+                              a.e(A_movz(1, 0))
+                              a.e(A_movz(2, 0))
+                              a.b(0x4F34DC)
                           P['S%d' % i] = a.w
                       else:
                           stride = tstride(txt)
@@ -1388,7 +1434,7 @@ jobs:
                       for pk in sorted(set(d['r'][5] for d in plan(n)[0] if d['r'][5] > 0)):
                           nm += ['ENTERP%d' % pk]
                       if any(d['r'][5] > 0 for d in plan(n)[0]):
-                          nm += ['LEAVEP', 'SETV']
+                          nm += ['LEAVEP', 'SETV', 'ENDHK']
                       if 5 in set(d['r'][5] for d in plan(n)[0]):
                           nm += ['SWP1', 'SWP5', 'PICKCOM']
                       for i, d in enumerate(plan(n)[0]):
@@ -1444,6 +1490,17 @@ jobs:
               put(0x43E080, [b_(0x43E080, addr['HOOK1'], True)], [b_(0x43E080, 0x43FA40, True)])
               if nrows:
                   put(0x43E6A0, [b_(0x43E6A0, addr['HOOKW'], True)], [b_(0x43E6A0, 0x43FA40, True)])   # ligne Online Save -> WordHunt
+              if nrows:
+                  ret_rva = None
+                  for r_ in range(0x43F724, 0x43F640, -4):              # dernier ret avant GainFocus (0x43F728) = fin de LoadAllButtons
+                      if u32(foff(r_)) == RET:
+                          ret_rva = r_
+                          break
+                  if ret_rva:
+                      put(ret_rva, [b_(ret_rva, addr['ENDHK'])], [RET])
+                      print('page ouverte gardee a la reouverture des Settings : crochet a 0x%X' % ret_rva)
+                  else:
+                      print('ATTENTION : fin de LoadAllButtons introuvable, la page ouverte ne sera pas gardee a la reouverture')
               n += 1
               print('Blitz x2 sur la ligne Pays + %d lignes en plus (juste apres Blitz) : OK' % nrows)
               if n == 0:
@@ -1755,6 +1812,38 @@ jobs:
           print('icones perso installees')
           PYEOF
           python3 icon_patch.py
+      - name: Texte du bas des Settings (www.kilogames.com/support -> Made By SG9FEX)
+        if: ${{ inputs.mode == 'patch' }}
+        run: |
+          cat > support_text.py <<'PYEOF'
+          import zipfile, re, os, plistlib
+          OLD = 'www.kilogames.com/support'
+          NEW = 'Made By SG9FEX'.ljust(len(OLD))                 # meme longueur : rien d'autre ne bouge dans les fichiers
+          pairs = [(OLD.encode(), NEW.encode()), (OLD.encode('utf-16-le'), NEW.encode('utf-16-le'))]
+          z = zipfile.ZipFile('patched.ipa')
+          plist = [n for n in z.namelist() if re.match(r'Payload/[^/]+\.app/Info\.plist$', n)][0]
+          exe = plist[:-len('Info.plist')] + plistlib.loads(z.read(plist))['CFBundleExecutable']
+          hits = []
+          with zipfile.ZipFile('patched_txt.ipa', 'w') as zo:
+              for it in z.infolist():
+                  data = z.read(it)
+                  if it.filename != exe and not it.is_dir():
+                      c = 0
+                      for o, nw in pairs:
+                          k = data.count(o)
+                          if k:
+                              data = data.replace(o, nw)
+                              c += k
+                      if c:
+                          hits.append((it.filename, c))
+                  zo.writestr(it, data, compress_type=zipfile.ZIP_DEFLATED)
+          os.replace('patched_txt.ipa', 'patched.ipa')
+          if hits:
+              print('texte du bas remplace dans :', hits)
+          else:
+              print('ATTENTION : le texte %s est introuvable dans les fichiers de l IPA (peut-etre dans un fichier compresse). Rien remplace.' % OLD)
+          PYEOF
+          python3 support_text.py
       - uses: actions/upload-artifact@v5
         if: ${{ inputs.mode == 'disasm' }}
         with:

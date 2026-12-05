@@ -87,6 +87,30 @@ on:
         description: "Icone Suivi Des Doigts : lien MediaFire (ou direct) de l'image PNG, vide = icone par defaut"
         required: false
         default: ""
+      icon_gameplay:
+        description: "Icone bouton Gameplay (menu principal) : lien MediaFire (ou direct) de l'image PNG, vide = icone par defaut"
+        required: false
+        default: ""
+      icon_extras:
+        description: "Icone bouton Extras (menu principal) : lien MediaFire (ou direct) de l'image PNG, vide = icone par defaut"
+        required: false
+        default: ""
+      icon_graphpage:
+        description: "Icone bouton Graphics (menu principal) : lien MediaFire (ou direct) de l'image PNG, vide = icone par defaut"
+        required: false
+        default: ""
+      icon_maps:
+        description: "Icone bouton Maps (menu principal) : lien MediaFire (ou direct) de l'image PNG, vide = icone par defaut"
+        required: false
+        default: ""
+      icon_back:
+        description: "Icone bouton Retour / Sortir (toutes les pages) : lien MediaFire (ou direct) de l'image PNG, vide = icone par defaut"
+        required: false
+        default: ""
+      icon_mapchanger:
+        description: "Icone ligne Map Changer : lien MediaFire (ou direct) de l'image PNG, vide = icone par defaut"
+        required: false
+        default: ""
 permissions:
   contents: read
 jobs:
@@ -521,6 +545,13 @@ jobs:
                       s.w.append(adrp(16, s.pc(), SLOT))
                       s.w.append(A_ldr(16, 16, 0x618))
                       s.w.append(A_ldr(16, 16, 0xB8))
+                  def addbig(s, rd, rn, imm):           # rd = rn + imm, meme au-dela de 4095 (1 ou 2 instructions)
+                      if imm < 4096:
+                          s.w.append(A_add(rd, rn, imm))
+                      else:
+                          s.w.append(0x91400000 | ((imm >> 12) << 10) | (rn << 5) | rd)
+                          if imm & 0xFFF:
+                              s.w.append(A_add(rd, rd, imm & 0xFFF))
                   def addr_of(s, rd, target):           # rd = adresse de target (adrp + add)
                       s.w.append(adrp(rd, s.pc(), target))
                       s.w.append(A_add(rd, rd, target & 0xFFF))
@@ -548,7 +579,7 @@ jobs:
               # page 0 = liste principale ; 1 = Gameplay ; 2 = Extras ; 3 = Graphics ; 4 = Maps. Les lignes des pages sont cachees tant que la page n'est pas ouverte.
               ENTRIES = [('Gameplay', 'enter', None, ICON_FB, None, 0, 1), ('Extras', 'enter', None, ICON_FB, None, 0, 2),
                          ('Graphics', 'enter', None, ICON_FB, None, 0, 3), ('Maps', 'enter', None, ICON_FB, None, 0, 4)]
-              PAGE_ROWS = {1: [('Training Mode', 'train', TRAIN_TXT, ICON_FB, 0, 1, 0),
+              PAGE_ROWS = {1: [('Training Mode', 'twheel', TRAIN_TXT, ICON_FB, 0, 1, 5),
                                ('Invincibilit\u00e9', 'sw', None, ICON_TOPRUN, 0, 1, 0),
                                ('Retour', 'back', None, ICON_FB, None, 1, 0)],
                            2: [('No Coin See', 'sw', None, ICON_FB, 0, 2, 0),
@@ -566,9 +597,12 @@ jobs:
                                ('Retour', 'back', None, ICON_FB, None, 3, 0)],
                            4: [('Map Changer', 'multi', MAP_TXT, ICON_FB, None, 4, 0),
                                ('Retour', 'back', None, ICON_FB, None, 4, 0)]}
+              # page 5 = la roue de Training Mode : Retour (en haut) puis un mode par ligne ; (titre, 'pick', ..., page 5, numero du mode)
+              WHEEL_ROWS = [('Retour', 'back1', None, ICON_FB, None, 5, 0)] + [(t_, 'pick', None, ICON_FB, None, 5, i_) for i_, t_ in enumerate(TRAIN_TXT)]
               ONLY_IMP = 9
               G_TRF, G_LAY, G_CNT, G_HID, G_BLITZ, G_WORD = 0x20, 0x28, 0x30, 0x38, 0x238, 0x240    # bloc : transform et layout de la liste, nombre et liste des lignes cachees (64 max), lignes Blitz et WordHunt
               CHILDCOUNT, GETCHILD, ACTIVESELF, ALIGN, GETGO, GETTRF, SETACTIVE = 0xB1D8F4, 0xB1DF08, 0xAFCAA8, 0x388180, 0xAF5168, 0xAF50FC, 0xAFCA2C
+              SETFIRST = 0xB1D9CC                           # Transform.SetAsFirstSibling
               def used_rows(n):                               # n = nombre de pages (0 a 4) : 1 Gameplay, 2 Extras, 3 Graphics, 4 Maps
                   A = ENTRIES[:n] + (PAGE_ROWS[1] if n >= 1 else [])
                   W = [('WordHunt', 'multi', WORD_TXT, None, None, 2 if n >= 2 else 0, 0)] if n > 0 else []
@@ -576,17 +610,22 @@ jobs:
                   for k in (2, 3, 4):
                       if n >= k:
                           B += [r for r in PAGE_ROWS[k] if not (k == 2 and False)]
+                  if n >= 1:
+                      B += WHEEL_ROWS
                   return A, W, B
               def tstride(txts):
                   return (max(len(t) for t in txts) + 1 + 3) & ~3
               def plan(n):
                   A, W, B = used_rows(n)
-                  info = []
+                  info = [{'r': r} for r in A + W + B]
                   off = 0x248
-                  for r in A + W + B:
-                      info.append({'r': r, 'rec': off})
-                      off += 0x20
                   for d in info:
+                      if d['r'][1] != 'pick':
+                          d['rec'] = off
+                          off += 0x20
+                  for d in info:
+                      if d['r'][1] == 'pick':
+                          continue
                       d['toff'] = off
                       off += (0x14 + 2 * len(d['r'][0]) + 7) & ~7
                       if d['r'][2]:
@@ -595,23 +634,33 @@ jobs:
                           off += (0x14 + 2 * cap + 7) & ~7
                   ico = []
                   for key in ['blitz'] + [KEYS.get(d['r'][0], '-') for d in info]:
-                      if key in CUSTOM:
+                      if key in CUSTOM and key not in [k_ for k_, _ in ico]:
                           ico.append((key, off))
                           off += (0x14 + 2 * len('bysi_' + key) + 7) & ~7
                   if off > 4000:
+                      sys.exit('ERREUR interne : bloc memoire trop grand (%d)' % off)
+                  for d in info:                                # lignes de la roue : au-dela de 4095 (A_addbig)
+                      if d['r'][1] == 'pick':
+                          d['rec'] = off
+                          off += 0x20
+                          d['toff'] = off
+                          off += (0x14 + 2 * len(d['r'][0]) + 7) & ~7
+                  if off > 30000:
                       sys.exit('ERREUR interne : bloc memoire trop grand (%d)' % off)
                   return info, len(A), (off - 0x20 + 3) // 4 + 4, ico
               ISTR = 16                                     # pas de la table des noms de sprites
               KEYS = {'Blitz': 'blitz', 'Training Mode': 'training', 'Invincibilit\u00e9': 'invincible',
                       'WordHunt': 'wordhunt', 'Graphics Quality': 'graphics', 'FPS': 'fps', 'New Touch Mod': 'touch', 'Anti-Aliasing': 'aa',
                       'Screen Stretch': 'stretch', 'No Coin See': 'nocoin', 'Theme Map': 'theme', 'Lite Mode': 'lite', 'Timer': 'timer',
-                      'FPS Counter': 'fpscounter', 'Suivi Des Doigts': 'fingers', 'Maps': 'maps', 'Retour': 'back', 'Map Changer': 'mapchanger'}
+                      'FPS Counter': 'fpscounter', 'Suivi Des Doigts': 'fingers', 'Maps': 'maps', 'Retour': 'back', 'Map Changer': 'mapchanger',
+                      'Gameplay': 'gameplay', 'Extras': 'extras', 'Graphics': 'graphpage'}
+              assert all(len('bysi_' + k) < ISTR for k in KEYS.values()), 'nom de sprite trop long pour ISTR'
               try:
                   CUSTOM = set(open('icons/keys.txt').read().split())      # icones telechargees par l'etape precedente
               except Exception:
                   CUSTOM = set()
-              TSTR = 20                                     # pas de la table des titres
-              assert max(len(r[0]) for rows in PAGE_ROWS.values() for r in rows + ENTRIES) < TSTR
+              TSTR = 32                                     # pas de la table des titres
+              assert max(len(r[0]) for rows in list(PAGE_ROWS.values()) + [ENTRIES, WHEEL_ROWS] for r in rows) < TSTR
               def table_words(txts, stride):
                   b = b''
                   for t in txts:
@@ -731,14 +780,14 @@ jobs:
                       a.ldr_slot(21, 8, ICON_SLOT)
                       a.e(A_ldr(21, 21, 0))                             # x21 = classe String
                       for k, d in enumerate(info):
-                          a.e(A_add(0, 20, d['toff']))
+                          a.addbig(0, 20, d['toff'])
                           a.e(A_str(21, 0, 0))
                           a.addr_of(1, addr['TTLS'])
                           if k * TSTR:
                               a.e(A_add(1, 1, k * TSTR))
                           a.bl(addr['COPY'])
                           if 'boff' in d:
-                              a.e(A_add(0, 20, d['boff']))
+                              a.addbig(0, 20, d['boff'])
                               a.e(A_str(21, 0, 0))
                       for k, (key, ioff) in enumerate(ICO):
                           a.e(A_add(0, 20, ioff))
@@ -892,8 +941,11 @@ jobs:
                   for i, d in enumerate(info):
                       if d['r'][1] == 'imp':
                           imp_rec = d['rec']
-                      if d['r'][1] == 'train':
+                      if d['r'][1] in ('train', 'twheel'):
                           train_rec = d['rec']
+                          train_i = i
+                          train_boff = d['boff']
+                          train_stride = tstride(d['r'][2])
                   if imp_rec is not None:
                       a = Asm(addr['SETIMP'])                           # ligne Impossible Type visible seulement si Training = Only Impossible
                       a.e(A_stp_pre(29, 30, -0x20))
@@ -989,6 +1041,13 @@ jobs:
                       fini = len(a.w)
                       a.e(A_strw(23, 19, G_CNT))
                       show_slots(a, page_slots(pk), True)
+                      for d_ in info:                                   # la ligne Retour de cette page passe en tete de liste
+                          if d_['r'][1] in ('back', 'back1') and d_['r'][5] == pk:
+                              a.e(A_ldr(0, 19, d_['rec'] + 0x18))
+                              a.e(A_movz(1, 0))
+                              a.bl(GETTRF)
+                              a.e(A_movz(1, 0))
+                              a.bl(SETFIRST)
                       a.e(A_ldr(0, 19, G_LAY))
                       a.e(A_movz(1, 0))
                       a.e(A_movz(2, 0))
@@ -1004,6 +1063,33 @@ jobs:
                       a.w[c_z] = 0x34000000 | ((nxt - c_z) << 5) | 0
                       a.w[c_g] = 0x54000000 | ((nxt - c_g) << 5) | 10
                       P['ENTERP%d' % pk] = a.w
+                  def retour_first(a, pk):
+                      for d_ in info:
+                          if d_['r'][1] in ('back', 'back1') and d_['r'][5] == pk:
+                              a.e(A_ldr(0, 19, d_['rec'] + 0x18))
+                              a.e(A_movz(1, 0))
+                              a.bl(GETTRF)
+                              a.e(A_movz(1, 0))
+                              a.bl(SETFIRST)
+                  if 5 in pages_present:
+                      for pk in (1, 5):                                 # passe d'une page a l'autre (Gameplay <-> roue) : G_HID reste intact
+                          a = Asm(addr['SWP%d' % pk])
+                          a.e(A_stp_pre(29, 30, -0x20))
+                          a.e(A_add(29, 31, 0))
+                          a.e(A_str(19, 31, 0x10))
+                          getb(a, 19)
+                          for pq in pages_present:
+                              show_slots(a, page_slots(pq), False)
+                          show_slots(a, page_slots(pk), True)
+                          retour_first(a, pk)
+                          a.e(A_ldr(0, 19, G_LAY))
+                          a.e(A_movz(1, 0))
+                          a.e(A_movz(2, 0))
+                          a.bl(ALIGN)
+                          a.e(A_ldr(19, 31, 0x10))
+                          a.e(A_ldp_post(29, 30, 0x20))
+                          a.e(RET)
+                          P['SWP%d' % pk] = a.w
                   if pages_present:
                       a = Asm(addr['LEAVEP'])                           # ferme la page : cache toutes les lignes des pages, remontre les lignes cachees
                       a.e(A_stp_pre(29, 30, -0x40))
@@ -1046,7 +1132,7 @@ jobs:
                       # titre
                       a = Asm(addr['T%d' % i])
                       getb(a, 2)
-                      a.e(A_add(2, 2, d['toff']))
+                      a.addbig(2, 2, d['toff'])
                       a.b(addr['TCOM'])
                       P['T%d' % i] = a.w
                       if kind == 'sw':
@@ -1062,9 +1148,31 @@ jobs:
                           a.e(A_ldrb(2, 8, rec))
                           a.b(addr['SCOM'])
                           P['S%d' % i] = a.w
-                      elif kind in ('enter', 'back'):
+                      elif kind in ('enter', 'back', 'back1', 'pick'):
                           a = Asm(addr['C%d' % i])
-                          a.b(addr['ENTERP%d' % d['r'][6]] if kind == 'enter' else addr['LEAVEP'])
+                          if kind == 'pick':                            # roue : choisit le mode, met a jour le texte de la ligne Training, revient a Gameplay
+                              a.e(A_stp_pre(29, 30, -0x20))
+                              a.e(A_add(29, 31, 0))
+                              a.e(A_str(19, 31, 0x10))
+                              getb(a, 19)
+                              a.e(A_movzw(17, d['r'][6]))
+                              a.e(A_strb(17, 19, train_rec))
+                              a.e(A_ldr(0, 19, train_rec + 8))
+                              ci = len(a.w)
+                              a.e(0)                                    # cbz x0 -> suite
+                              a.e(A_add(2, 19, train_rec))
+                              a.e(A_add(3, 19, train_boff))
+                              a.e(A_movz(4, train_stride))
+                              a.addr_of(1, addr['TAB%d' % train_i])
+                              a.bl(addr['SHOWG'])
+                              a.w[ci] = 0xB4000000 | ((len(a.w) - ci) << 5)
+                              a.e(A_ldr(19, 31, 0x10))
+                              a.e(A_ldp_post(29, 30, 0x20))
+                              a.b(addr['SWP1'])
+                          elif kind == 'back1':
+                              a.b(addr['SWP1'])
+                          else:
+                              a.b(addr['ENTERP%d' % d['r'][6]] if kind == 'enter' else addr['LEAVEP'])
                           P['C%d' % i] = a.w
                           a = Asm(addr['S%d' % i])                      # pas de texte d'etat
                           a.e(A_mov(0, 1))
@@ -1109,6 +1217,10 @@ jobs:
                               a.w[ci] = 0xB4000000 | ((len(a.w) - ci) << 5)
                               a.e(RET)
                           P['C%d' % i] = a.w
+                          if kind == 'twheel':
+                              a = Asm(addr['C%d' % i])
+                              a.b(addr['SWP%d' % d['r'][6]])
+                              P['C%d' % i] = a.w
                           a = Asm(addr['S%d' % i])                      # texte d'etat : garde le label puis affiche l'etat
                           getb(a, 8)
                           a.e(A_str(1, 8, rec + 8))
@@ -1272,6 +1384,8 @@ jobs:
                           nm += ['ENTERP%d' % pk]
                       if any(d['r'][5] > 0 for d in plan(n)[0]):
                           nm += ['LEAVEP', 'SETV']
+                      if 5 in set(d['r'][5] for d in plan(n)[0]):
+                          nm += ['SWP1', 'SWP5']
                       for i, d in enumerate(plan(n)[0]):
                           nm += ['C%d' % i, 'S%d' % i, 'T%d' % i, 'O%d' % i]
                           if d['r'][2]:
@@ -1385,12 +1499,19 @@ jobs:
           I_TIMER: ${{ inputs.icon_timer }}
           I_FPSCOUNTER: ${{ inputs.icon_fpscounter }}
           I_FINGERS: ${{ inputs.icon_fingers }}
+          I_GAMEPLAY: ${{ inputs.icon_gameplay }}
+          I_EXTRAS: ${{ inputs.icon_extras }}
+          I_GRAPHPAGE: ${{ inputs.icon_graphpage }}
+          I_MAPS: ${{ inputs.icon_maps }}
+          I_BACK: ${{ inputs.icon_back }}
+          I_MAPCHANGER: ${{ inputs.icon_mapchanger }}
         run: |
           pip install pillow
           cat > geticons.py <<'PYEOF'
           import os, re, io, urllib.request
           from PIL import Image
-          KEYS = ['blitz', 'training', 'invincible', 'wordhunt', 'graphics', 'fps', 'touch', 'aa', 'stretch', 'nocoin', 'theme', 'lite', 'timer', 'fpscounter', 'fingers']
+          KEYS = ['blitz', 'training', 'invincible', 'wordhunt', 'graphics', 'fps', 'touch', 'aa', 'stretch', 'nocoin', 'theme', 'lite', 'timer', 'fpscounter', 'fingers',
+                  'gameplay', 'extras', 'graphpage', 'maps', 'back', 'mapchanger']
           os.makedirs('icons', exist_ok=True)
           def fetch(u):
               r = urllib.request.Request(u, headers={'User-Agent': 'Mozilla/5.0'})
@@ -1413,6 +1534,25 @@ jobs:
                   print('icone OK :', k, im.size)
               except Exception as e:
                   print('ERREUR icone', k, ':', e)
+          if 'training' not in ok:                          # pas de lien : roue dentee dessinee par defaut
+              import math
+              from PIL import ImageDraw
+              S = 512
+              g = Image.new('RGBA', (S, S), (0, 0, 0, 0))
+              d = ImageDraw.Draw(g)
+              c, ro, ri, teeth = S / 2, S * 0.47, S * 0.36, 8
+              pts = []
+              for t in range(teeth):
+                  a0 = 2 * math.pi * t / teeth
+                  w = math.pi / teeth
+                  for da, r in ((-0.55 * w, ri), (-0.30 * w, ro), (0.30 * w, ro), (0.55 * w, ri)):
+                      pts.append((c + r * math.cos(a0 + da), c + r * math.sin(a0 + da)))
+              d.polygon(pts, fill=(255, 255, 255, 255))
+              d.ellipse((c - S * 0.16, c - S * 0.16, c + S * 0.16, c + S * 0.16), fill=(0, 0, 0, 0))
+              g = g.resize((128, 128), Image.LANCZOS)
+              g.save('icons/training.png')
+              ok.append('training')
+              print('icone par defaut : roue dentee (training)')
           open('icons/keys.txt', 'w').write('\n'.join(ok))
           print('icones telechargees :', ok)
           PYEOF

@@ -10,15 +10,15 @@ on:
           - patch
         default: patch
       lignes:
-        description: "Nombre de lignes en plus a creer (0 a 16, WordHunt en plus si > 0). Si le jeu plante a l'ouverture des Settings, essaie 9, 5 puis 0."
+        description: "Nombre de lignes en plus a creer (0 a 4 : 1 = page Gameplay, 2 = + Extras, 3 = + Graphics, 4 = + Maps). Si le jeu plante a l'ouverture des Settings, essaie 3, 2, 1 puis 0."
         type: choice
         options:
-          - "16"
-          - "9"
-          - "5"
+          - "4"
           - "3"
+          - "2"
+          - "1"
           - "0"
-        default: "16"
+        default: "4"
       ipa_url:
         description: "Lien direct de l'IPA (laisser vide si tu utilises release_tag)"
         required: false
@@ -458,10 +458,10 @@ jobs:
                       min_off = fo_
               sizeofcmds = struct.unpack('<I', data[off0 + 20:off0 + 24])[0]
               try:
-                  REQ = int(os.environ.get('LIGNES', '16'))
+                  REQ = int(os.environ.get('LIGNES', '4'))
               except Exception:
-                  REQ = 16
-              REQ = max(0, min(16, REQ))
+                  REQ = 4
+              REQ = max(0, min(4, REQ))
               def A_ldr(rt, rn, imm):
                   return 0xF9400000 | ((imm // 8) << 10) | (rn << 5) | rt
               def A_str(rt, rn, imm):
@@ -544,39 +544,45 @@ jobs:
               SS_TXT = ['+5%', '+10%', '+15%', '+20%', 'Off']
               TIMER_TXT = ['LiveSplit', 'Chrono', 'Floating Clock', 'Off']
               TOUCH_TXT = ['Off', 'On', 'Style 1', 'Style 2', 'Style 3']
-              # (titre, type, textes d'etat, icone, numero d'etat ou la barre "Off" est visible)
-              ROWS_A = [('Training Mode', 'train', TRAIN_TXT, ICON_FB, 0),          # ligne 1
-                        ('Invincibilit\u00e9', 'sw', None, ICON_TOPRUN, 0)]
-              WORD_ROW = ('WordHunt', 'multi', WORD_TXT, None, None)                 # remplace Online Save (ligne 2)
-              ROWS_B = [('Graphics Quality', 'multi', GQ_TXT, ICON_FB, None),       # ligne 2
-                        ('FPS', 'multi', FPS_TXT, ICON_FB, None),
-                        ('New Touch Mod', 'sw', None, ICON_FB, 0),
-                        ('Anti-Aliasing', 'multi', AA_TXT, ICON_FB, None),
-                        ('Screen Stretch', 'multi', SS_TXT, ICON_FB, 4),
-                        ('No Coin See', 'sw', None, ICON_FB, 0),
-                        ('Theme Map', 'multi', THEME_TXT, ICON_COUNTRY, 5),           # ligne 3
-                        ('Lite Mode', 'sw', None, ICON_FB, 0),
-                        ('Timer', 'multi', TIMER_TXT, ICON_FB, 3),
-                        ('FPS Counter', 'sw', None, ICON_FB, 0),
-                        ('Suivi Des Doigts', 'multi', TOUCH_TXT, ICON_FB, 0),
-                        ('Maps', 'enter', None, ICON_FB, None)]                               # ouvre la page des maps
-              ROWS_P = [('Retour', 'back', None, ICON_FB, None),                        # page Maps
-                        ('Map Changer', 'multi', MAP_TXT, ICON_FB, None)]
+              # (titre, type, textes d'etat, icone, numero d'etat ou la barre "Off" est visible, page, page ouverte par une ligne 'enter')
+              # page 0 = liste principale ; 1 = Gameplay ; 2 = Extras ; 3 = Graphics ; 4 = Maps. Les lignes des pages sont cachees tant que la page n'est pas ouverte.
+              ENTRIES = [('Gameplay', 'enter', None, ICON_FB, None, 0, 1), ('Extras', 'enter', None, ICON_FB, None, 0, 2),
+                         ('Graphics', 'enter', None, ICON_FB, None, 0, 3), ('Maps', 'enter', None, ICON_FB, None, 0, 4)]
+              PAGE_ROWS = {1: [('Training Mode', 'train', TRAIN_TXT, ICON_FB, 0, 1, 0),
+                               ('Invincibilit\u00e9', 'sw', None, ICON_TOPRUN, 0, 1, 0),
+                               ('Retour', 'back', None, ICON_FB, None, 1, 0)],
+                           2: [('No Coin See', 'sw', None, ICON_FB, 0, 2, 0),
+                               ('Theme Map', 'multi', THEME_TXT, ICON_COUNTRY, 5, 2, 0),
+                               ('Lite Mode', 'sw', None, ICON_FB, 0, 2, 0),
+                               ('New Touch Mod', 'sw', None, ICON_FB, 0, 2, 0),
+                               ('Retour', 'back', None, ICON_FB, None, 2, 0)],
+                           3: [('Graphics Quality', 'multi', GQ_TXT, ICON_FB, None, 3, 0),
+                               ('FPS', 'multi', FPS_TXT, ICON_FB, None, 3, 0),
+                               ('Anti-Aliasing', 'multi', AA_TXT, ICON_FB, None, 3, 0),
+                               ('Screen Stretch', 'multi', SS_TXT, ICON_FB, 4, 3, 0),
+                               ('Timer', 'multi', TIMER_TXT, ICON_FB, 3, 3, 0),
+                               ('FPS Counter', 'sw', None, ICON_FB, 0, 3, 0),
+                               ('Suivi Des Doigts', 'multi', TOUCH_TXT, ICON_FB, 0, 3, 0),
+                               ('Retour', 'back', None, ICON_FB, None, 3, 0)],
+                           4: [('Map Changer', 'multi', MAP_TXT, ICON_FB, None, 4, 0),
+                               ('Retour', 'back', None, ICON_FB, None, 4, 0)]}
               ONLY_IMP = 9
-              PAGE_TITLES = ('Retour', 'Map Changer')               # lignes de la page "Maps" (cachees tant que la page n'est pas ouverte)
-              G_TRF, G_LAY, G_CNT, G_HID = 0x20, 0x28, 0x30, 0x38    # bloc : transform et layout de la liste, nombre et liste des lignes cachees (64 max)
+              G_TRF, G_LAY, G_CNT, G_HID, G_BLITZ, G_WORD = 0x20, 0x28, 0x30, 0x38, 0x238, 0x240    # bloc : transform et layout de la liste, nombre et liste des lignes cachees (64 max), lignes Blitz et WordHunt
               CHILDCOUNT, GETCHILD, ACTIVESELF, ALIGN, GETGO, GETTRF, SETACTIVE = 0xB1D8F4, 0xB1DF08, 0xAFCAA8, 0x388180, 0xAF5168, 0xAF50FC, 0xAFCA2C
-              def used_rows(n):
-                  Bn = (ROWS_B + ROWS_P)[:max(0, n - len(ROWS_A))]
-                  if not all(any(r[0] == t for r in Bn) for t in PAGE_TITLES):
-                      Bn = [r for r in Bn if r[0] not in PAGE_TITLES and r[1] != 'enter']      # pas de page incomplete : pas de ligne d'entree
-                  return ROWS_A[:min(n, len(ROWS_A))], ([WORD_ROW] if n > 0 else []), Bn
+              def used_rows(n):                               # n = nombre de pages (0 a 4) : 1 Gameplay, 2 Extras, 3 Graphics, 4 Maps
+                  A = ENTRIES[:n] + (PAGE_ROWS[1] if n >= 1 else [])
+                  W = [('WordHunt', 'multi', WORD_TXT, None, None, 2 if n >= 2 else 0, 0)] if n > 0 else []
+                  B = []
+                  for k in (2, 3, 4):
+                      if n >= k:
+                          B += [r for r in PAGE_ROWS[k] if not (k == 2 and False)]
+                  return A, W, B
               def tstride(txts):
                   return (max(len(t) for t in txts) + 1 + 3) & ~3
               def plan(n):
                   A, W, B = used_rows(n)
                   info = []
-                  off = 0x240
+                  off = 0x248
                   for r in A + W + B:
                       info.append({'r': r, 'rec': off})
                       off += 0x20
@@ -588,7 +594,7 @@ jobs:
                           d['boff'] = off
                           off += (0x14 + 2 * cap + 7) & ~7
                   ico = []
-                  for key in ['blitz'] + [KEYS[d['r'][0]] for d in info]:
+                  for key in ['blitz'] + [KEYS.get(d['r'][0], '-') for d in info]:
                       if key in CUSTOM:
                           ico.append((key, off))
                           off += (0x14 + 2 * len('bysi_' + key) + 7) & ~7
@@ -605,7 +611,7 @@ jobs:
               except Exception:
                   CUSTOM = set()
               TSTR = 20                                     # pas de la table des titres
-              assert max(len(t[0]) for t in ROWS_A + ROWS_B + [WORD_ROW]) < TSTR
+              assert max(len(r[0]) for rows in PAGE_ROWS.values() for r in rows + ENTRIES) < TSTR
               def table_words(txts, stride):
                   b = b''
                   for t in txts:
@@ -786,18 +792,27 @@ jobs:
                   a.e(A_mov(0, 20))
                   a.e(A_mov(1, 21))
                   a.bl(0x43FA40)                                        # InitButton(ligne Pays modifiee = Blitz)
+                  if n >= 1:                                            # Blitz fait partie de la page Gameplay : memorisee puis cachee
+                      getb(a, 1)
+                      a.e(A_str(20, 1, G_BLITZ))
+                      a.e(A_mov(0, 20))
+                      a.e(A_movz(1, 0))
+                      a.bl(GETGO)
+                      a.e(A_movz(1, 0))
+                      a.e(A_movz(2, 0))
+                      a.bl(SETACTIVE)
                   for i in range(nA):                                   # lignes 1, creees juste apres Blitz
                       a.addr_of(0, addr['C%d' % i])
                       a.addr_of(1, addr['S%d' % i])
                       a.addr_of(2, addr['T%d' % i])
                       a.addr_of(3, addr['O%d' % i])
-                      if KEYS[info[i]['r'][0]] in ICOD:
+                      if KEYS.get(info[i]['r'][0], '-') in ICOD:
                           getb(a, 4)
-                          a.e(A_add(4, 4, ICOD[KEYS[info[i]['r'][0]]]))
+                          a.e(A_add(4, 4, ICOD[KEYS.get(info[i]['r'][0], '-')]))
                       else:
                           a.ldr_slot(4, 5, info[i]['r'][3])
                       a.bl(addr['MKROW'])
-                      if info[i]['r'][0] in PAGE_TITLES:                    # ligne de la page Maps : memorisee puis cachee
+                      if info[i]['r'][5] > 0:                               # ligne d'une page : memorisee puis cachee
                           getb(a, 1)
                           a.e(A_str(0, 1, info[i]['rec'] + 0x18))
                           a.e(A_movz(1, 0))
@@ -898,9 +913,36 @@ jobs:
                       a.e(A_ldp_post(29, 30, 0x20))
                       a.e(RET)
                       P['SETIMP'] = a.w
-                  prow = [d['rec'] for d in info if d['r'][0] in PAGE_TITLES]
-                  if prow:
-                      a = Asm(addr['ENTERP'])                           # ouvre la page : cache toutes les lignes visibles, montre celles de la page
+                  pages_present = sorted(set(d['r'][5] for d in info if d['r'][5] > 0))
+                  def page_slots(k):
+                      sl = [d['rec'] + 0x18 for d in info if d['r'][5] == k and d['r'][0] != 'WordHunt']
+                      if k == 1:
+                          sl.append(G_BLITZ)
+                      if k == 2:
+                          sl.append(G_WORD)
+                      return sl
+                  def show_slots(a, slots, visible):
+                      for o in slots:
+                          a.e(A_ldr(0, 19, o))
+                          a.e(A_movz(1, 1 if visible else 0))
+                          a.bl(addr['SETV'])
+                  if info and any(d['r'][5] > 0 for d in info):
+                      a = Asm(addr['SETV'])                             # x0 = composant, w1 = visible : SetActive(composant.gameObject, visible)
+                      a.e(A_stp_pre(29, 30, -0x20))
+                      a.e(A_add(29, 31, 0))
+                      a.e(A_str(19, 31, 0x10))
+                      a.e(A_mov(19, 1))
+                      a.e(A_movz(1, 0))
+                      a.bl(GETGO)
+                      a.e(A_mov(1, 19))
+                      a.e(A_movz(2, 0))
+                      a.bl(SETACTIVE)
+                      a.e(A_ldr(19, 31, 0x10))
+                      a.e(A_ldp_post(29, 30, 0x20))
+                      a.e(RET)
+                      P['SETV'] = a.w
+                  for pk in pages_present:
+                      a = Asm(addr['ENTERP%d' % pk])                    # ouvre la page : cache toutes les lignes visibles, montre celles de la page
                       a.e(A_stp_pre(29, 30, -0x50))
                       a.e(A_add(29, 31, 0))
                       a.e(A_stp(19, 20, 0x10))
@@ -946,13 +988,7 @@ jobs:
                       a.b(a.pc() - (len(a.w) - top) * 4)
                       fini = len(a.w)
                       a.e(A_strw(23, 19, G_CNT))
-                      for r in prow:
-                          a.e(A_ldr(0, 19, r + 0x18))
-                          a.e(A_movz(1, 0))
-                          a.bl(GETGO)
-                          a.e(A_movz(1, 1))
-                          a.e(A_movz(2, 0))
-                          a.bl(SETACTIVE)
+                      show_slots(a, page_slots(pk), True)
                       a.e(A_ldr(0, 19, G_LAY))
                       a.e(A_movz(1, 0))
                       a.e(A_movz(2, 0))
@@ -967,20 +1003,16 @@ jobs:
                       a.w[c_done] = 0x54000000 | ((fini - c_done) << 5) | 10
                       a.w[c_z] = 0x34000000 | ((nxt - c_z) << 5) | 0
                       a.w[c_g] = 0x54000000 | ((nxt - c_g) << 5) | 10
-                      P['ENTERP'] = a.w
-                      a = Asm(addr['LEAVEP'])                           # ferme la page : cache celles de la page, remontre les lignes cachees
+                      P['ENTERP%d' % pk] = a.w
+                  if pages_present:
+                      a = Asm(addr['LEAVEP'])                           # ferme la page : cache toutes les lignes des pages, remontre les lignes cachees
                       a.e(A_stp_pre(29, 30, -0x40))
                       a.e(A_add(29, 31, 0))
                       a.e(A_stp(19, 20, 0x10))
                       a.e(A_str(21, 31, 0x20))
                       getb(a, 19)
-                      for r in prow:
-                          a.e(A_ldr(0, 19, r + 0x18))
-                          a.e(A_movz(1, 0))
-                          a.bl(GETGO)
-                          a.e(A_movz(1, 0))
-                          a.e(A_movz(2, 0))
-                          a.bl(SETACTIVE)
+                      for pk in pages_present:
+                          show_slots(a, page_slots(pk), False)
                       a.e(A_ldr(20, 19, G_CNT))
                       a.e(A_movz(21, 0))
                       top = len(a.w)
@@ -1007,7 +1039,7 @@ jobs:
                       a.w[c_done] = 0x54000000 | ((fini - c_done) << 5) | 10
                       P['LEAVEP'] = a.w
                   for i, d in enumerate(info):
-                      ttl, kind, txt, icn, barst = d['r']
+                      ttl, kind, txt, icn, barst = d['r'][:5]
                       rec = d['rec']
                       if txt:
                           P['TAB%d' % i] = table_words(txt, tstride(txt))
@@ -1032,7 +1064,7 @@ jobs:
                           P['S%d' % i] = a.w
                       elif kind in ('enter', 'back'):
                           a = Asm(addr['C%d' % i])
-                          a.b(addr['ENTERP' if kind == 'enter' else 'LEAVEP'])
+                          a.b(addr['ENTERP%d' % d['r'][6]] if kind == 'enter' else addr['LEAVEP'])
                           P['C%d' % i] = a.w
                           a = Asm(addr['S%d' % i])                      # pas de texte d'etat
                           a.e(A_mov(0, 1))
@@ -1136,18 +1168,27 @@ jobs:
                   a.e(A_mov(0, 20))
                   a.e(A_mov(1, 21))
                   a.bl(0x43FA40)
+                  if n >= 2:                                            # WordHunt fait partie de la page Extras : memorisee puis cachee
+                      getb(a, 1)
+                      a.e(A_str(20, 1, G_WORD))
+                      a.e(A_mov(0, 20))
+                      a.e(A_movz(1, 0))
+                      a.bl(GETGO)
+                      a.e(A_movz(1, 0))
+                      a.e(A_movz(2, 0))
+                      a.bl(SETACTIVE)
                   for i in range(w + 1, len(info)):
                       a.addr_of(0, addr['C%d' % i])
                       a.addr_of(1, addr['S%d' % i])
                       a.addr_of(2, addr['T%d' % i])
                       a.addr_of(3, addr['O%d' % i])
-                      if KEYS[info[i]['r'][0]] in ICOD:
+                      if KEYS.get(info[i]['r'][0], '-') in ICOD:
                           getb(a, 4)
-                          a.e(A_add(4, 4, ICOD[KEYS[info[i]['r'][0]]]))
+                          a.e(A_add(4, 4, ICOD[KEYS.get(info[i]['r'][0], '-')]))
                       else:
                           a.ldr_slot(4, 5, info[i]['r'][3])
                       a.bl(addr['MKROW'])
-                      if info[i]['r'][0] in PAGE_TITLES:                    # ligne de la page Maps : memorisee puis cachee
+                      if info[i]['r'][5] > 0:                               # ligne d'une page : memorisee puis cachee
                           getb(a, 1)
                           a.e(A_str(0, 1, info[i]['rec'] + 0x18))
                           a.e(A_movz(1, 0))
@@ -1227,8 +1268,10 @@ jobs:
                       nm += ['TTLS', 'SCOM', 'COPY', 'SHOWG', 'MKROW', 'HOOKW']
                       if plan(n)[3]:
                           nm += ['ICNS']
-                      if any(d['r'][0] in PAGE_TITLES for d in plan(n)[0]):
-                          nm += ['ENTERP', 'LEAVEP']
+                      for pk in sorted(set(d['r'][5] for d in plan(n)[0] if d['r'][5] > 0)):
+                          nm += ['ENTERP%d' % pk]
+                      if any(d['r'][5] > 0 for d in plan(n)[0]):
+                          nm += ['LEAVEP', 'SETV']
                       for i, d in enumerate(plan(n)[0]):
                           nm += ['C%d' % i, 'S%d' % i, 'T%d' % i, 'O%d' % i]
                           if d['r'][2]:
